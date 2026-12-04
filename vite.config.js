@@ -1,15 +1,11 @@
+import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  plugins: [cloudflare()],
   server: {
     open: true,
-    port: 5173,
-    proxy: {
-      "/api": {
-        target: "https://mp3quran.net",
-        changeOrigin: true
-      }
-    }
+    port: 5173
   },
   build: {
     target: "es2018",

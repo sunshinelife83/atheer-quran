@@ -44,11 +44,11 @@ npm run deploy
 
 ## نطاق canonical
 
-يضبط `wrangler.toml` قيمة `SITE_URL` الحالية على `https://quran.athirquran.workers.dev`، وهي عنوان الإنتاج المستخدم لتوليد canonical و`og:url` وروابط Sitemap و`llms.txt`. أبقِ القيمة مطابقة لعنوان الإنتاج الفعلي؛ لا تستبدلها بعنوان تجريبي أو نطاق غير مربوط بالـWorker.
+يضبط [cloudflare.config.ts](cloudflare.config.ts) قيمة `SITE_URL` الحالية على `https://quran.athirquran.workers.dev`، وهي عنوان الإنتاج المستخدم لتوليد canonical و`og:url` وروابط Sitemap و`llms.txt`. أبقِ القيمة مطابقة لعنوان الإنتاج الفعلي؛ لا تستبدلها بعنوان تجريبي أو نطاق غير مربوط بالـWorker.
 
 ## Cloudflare Workers
 
-`wrangler.toml` يمرر الصفحات العامة و`/api/*` و`/llms.txt` إلى Worker، ويخدم ملفات `dist` عبر Workers Static Assets. صفحات HTML الإضافية تُولد على Worker عند الطلب، لا بخادم Node دائم ولا بـWorkers Sites.
+يُدار نشر العامل عبر `cf` CLI ([cloudflare.config.ts](cloudflare.config.ts) و[wrangler.config.ts](wrangler.config.ts)) لتمرير الصفحات العامة و`/api/*` و`/llms.txt` إلى Worker، وخدمة ملفات `dist` عبر Workers Static Assets. صفحات HTML الإضافية تُولد على Worker عند الطلب، لا بخادم Node دائم ولا بـWorkers Sites.
 
 ## الصوت والتخزين
 
@@ -61,7 +61,7 @@ npm run deploy
 
 - عند تغيير ملفات واجهة التطبيق أو `index.html` أو `styles.css`، حدّث رقم النسخة `CACHE_NAME` في `public/sw.js`.
 - عند تغيير قوالب Worker أو رأس الصفحة الرئيسية، حدّث `HTML_CACHE_VERSION` و`HOMEPAGE_CACHE_VERSION` في `src/worker/cache.js`.
-- قبل أي نشر، شغّل `npm test` ثم `npm run build` وتأكد من ضبط `SITE_URL` في `wrangler.toml` قبل `npm run deploy`.
+- قبل أي نشر، شغّل `npm test` ثم `npm run build` وتأكد من ضبط `SITE_URL` في [cloudflare.config.ts](cloudflare.config.ts) قبل `npm run deploy`.
 
 ## البنية
 
