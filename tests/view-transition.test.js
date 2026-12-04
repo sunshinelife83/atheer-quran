@@ -89,3 +89,20 @@ test("does not report an aborted transition", async () => {
   await Promise.resolve();
   assert.equal(reports.length, 0);
 });
+
+test("handles non-Error and undefined transition rejections safely", async () => {
+  const harness = createDocument({
+    ready: Promise.reject(undefined),
+    updateCallbackDone: Promise.reject("string error"),
+    finished: Promise.resolve()
+  });
+  const reports = [];
+  runViewTransition(() => {}, {
+    documentRef: harness.documentRef,
+    reducedMotion: false,
+    reportError: (...entry) => reports.push(entry)
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(reports.length, 1);
+});

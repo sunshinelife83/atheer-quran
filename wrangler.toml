@@ -16,10 +16,14 @@ run_worker_first = [
   "/api/*",
   "/robots.txt",
   "/sitemap.xml",
+  "/llms.txt",
   "/browse",
   "/browse/*",
+  "/surah",
   "/surah/*",
+  "/reciter",
   "/reciter/*",
+  "/radio",
   "/radio/*",
 ]
 not_found_handling = "none"

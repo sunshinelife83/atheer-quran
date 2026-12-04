@@ -1,23 +1,41 @@
 let theme;
+let themeManuallySet = false;
 
 try {
-  theme = localStorage.getItem("atheer_theme");
+  const saved = localStorage.getItem("atheer_theme");
+  if (saved === "light" || saved === "dark") {
+    theme = saved;
+    themeManuallySet = true;
+  }
 } catch (error) {
   console.warn("[أثير] Could not restore the appearance preference.", error);
 }
 
-if (theme !== "light" && theme !== "dark") {
-  theme = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+const colorSchemeQuery = typeof window.matchMedia === "function"
+  ? window.matchMedia("(prefers-color-scheme: light)")
+  : null;
+
+if (!theme) {
+  theme = colorSchemeQuery?.matches ? "light" : "dark";
 }
 
-document.documentElement.dataset.theme = theme;
+function applyTheme(nextTheme) {
+  theme = nextTheme;
+  document.documentElement.dataset.theme = nextTheme;
+}
+
+applyTheme(theme);
+
+colorSchemeQuery?.addEventListener?.("change", (event) => {
+  if (!themeManuallySet) applyTheme(event.matches ? "light" : "dark");
+});
 
 document.addEventListener("click", (event) => {
   const toggle = event.target.closest?.("[data-theme-toggle]");
   if (!toggle) return;
 
-  theme = theme === "light" ? "dark" : "light";
-  document.documentElement.dataset.theme = theme;
+  themeManuallySet = true;
+  applyTheme(theme === "light" ? "dark" : "light");
   try {
     localStorage.setItem("atheer_theme", theme);
   } catch (error) {

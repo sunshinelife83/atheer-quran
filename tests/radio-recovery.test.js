@@ -106,3 +106,28 @@ test("autoplay denial waits for a user gesture instead of retrying forever", asy
   assert.equal(h.timers.size, 0);
   h.recovery.destroy();
 });
+
+test("honors custom stallGracePeriod, overrides stall wait on error, and ignores stale play rejections", async () => {
+  const h = createHarness({ stallGracePeriod: 3_500 });
+  h.recovery.start("https://radio.example/one");
+  h.media.emit("waiting");
+  assert.equal(h.timers.size, 1);
+  // Error while waiting should cancel the 3.5s grace timer and use immediate backoff (1s).
+  h.media.emit("error");
+  assert.equal(h.timers.size, 1);
+  assert.equal(h.runTimer(), 1_000);
+  assert.equal(h.statuses.filter(([s]) => s === "retrying").length, 1);
+
+  h.media.emit("waiting");
+  assert.equal(h.runTimer(), 3_500);
+
+  let rejectOldPlay;
+  h.media.play = () => new Promise((_, reject) => { rejectOldPlay = reject; });
+  h.media.emit("error");
+  h.runTimer();
+  h.recovery.start("https://radio.example/two");
+  rejectOldPlay(new Error("aborted old stream"));
+  await Promise.resolve();
+  assert.equal(h.timers.size, 0);
+  h.recovery.destroy();
+});

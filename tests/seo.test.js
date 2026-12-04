@@ -168,13 +168,21 @@ test("Worker renders crawlable pages, metadata, sitemap, robots, and noindex err
     assert.deepEqual(websiteScript, {
       "@context": "https://schema.org",
       "@type": "WebSite",
+      "@id": "https://site.example/#website",
       name: "أثير القرآن",
       alternateName: "Athir Al-Quran",
       url: "https://site.example/",
-      inLanguage: "ar"
+      inLanguage: "ar",
+      potentialAction: {
+        "@type": "SearchAction",
+        target: "https://site.example/?q={search_term_string}",
+        "query-input": "required name=search_term_string"
+      }
     });
     assertBrandMetadata(homeHtml);
     assert.match(homeHtml, /<meta name="twitter:card"/);
+    assert.match(homeHtml, /<meta property="og:image"/);
+    assert.match(homeHtml, /<link rel="manifest" href="\/manifest\.webmanifest">/);
     assert.match(homeHtml, /<html lang="ar" dir="rtl">/);
 
     const surah = await request(surahPath(surahs[0]));
@@ -236,7 +244,62 @@ test("Worker renders crawlable pages, metadata, sitemap, robots, and noindex err
     const notFound = await request("/settings/");
     const notFoundHtml = await notFound.text();
     assert.equal(notFound.status, 404);
+    assert.equal(notFound.headers.get("cache-control"), "no-store");
     assert.match(notFoundHtml, /<meta name="robots" content="noindex,follow">/);
+
+    const llms = await request("/llms.txt");
+    const llmsBody = await llms.text();
+    assert.equal(llms.status, 200);
+    assert.match(llmsBody, /# أثير القرآن/);
+    assert.match(llmsBody, /https:\/\/site\.example\/browse\//);
+
+    const surahIndexRedirect = await request("/surah/");
+    assert.equal(surahIndexRedirect.status, 301);
+    assert.equal(surahIndexRedirect.headers.get("location"), "https://atheer-quran.workers.dev/browse/#surahs");
+
+    const browseCrumbs = browseHtml.match(/<nav class="seo-breadcrumb"[\s\S]*?<\/nav>/)?.[0] || "";
+    assert.equal((browseCrumbs.match(/فهرس المحتوى/g) || []).length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("slugify transliterates hamza letters before normalization and avoids trailing hyphens", () => {
+  assert.equal(slugify("إبراهيم"), "ibrahym");
+  assert.equal(slugify("آل عمران"), "aal-mran");
+  const longSlug = slugify("سورة طويلة ".repeat(20));
+  assert.ok(longSlug.length <= 64);
+  assert.ok(!longSlug.endsWith("-"));
+});
+
+test("browse and sitemap return 502 no-store when upstream fails and escape malicious names", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("error", { status: 503 });
+  try {
+    const browseError = await worker.fetch(new Request("https://site.example/browse/"), env);
+    assert.equal(browseError.status, 502);
+    assert.equal(browseError.headers.get("cache-control"), "no-store");
+
+    const sitemapError = await worker.fetch(new Request("https://site.example/sitemap.xml"), env);
+    assert.equal(sitemapError.status, 502);
+    assert.equal(sitemapError.headers.get("cache-control"), "no-store");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes("alquran.cloud")) return Response.json({ data: [{ number: 1, numberOfAyahs: 7, revelationType: "Meccan" }] });
+    if (target.includes("/api/v3/suwar")) return Response.json({ suwar: [{ id: 1, name: "الفاتحة" }] });
+    if (target.includes("/api/v3/reciters")) return Response.json({ reciters: [{ id: 9, name: "</script><script>alert(1)</script>", moshaf: [{ id: 90, name: "حفص", server: "https://audio.example/r/", surah_list: "1" }] }] });
+    if (target.includes("/api/v3/radios")) return Response.json({ radios: [] });
+    return new Response("not found", { status: 404 });
+  };
+  try {
+    const res = await worker.fetch(new Request("https://site.example/surah/001-alfathh"), env);
+    const html = await res.text();
+    assert.equal(res.status, 200);
+    assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
   } finally {
     globalThis.fetch = originalFetch;
   }

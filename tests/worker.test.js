@@ -84,3 +84,19 @@ test("serves non-API paths from Static Assets", async () => {
   const response = await worker.fetch(new Request("https://app.example/assets/app.js"), { ASSETS: assets });
   assert.equal(await response.text(), "app shell");
 });
+
+test("rejects non-JSON upstream responses with 502 no-store and sets Allow header on 405", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("<html>WAF</html>", { status: 200, headers: { "content-type": "text/html" } });
+  try {
+    const badUpstream = await worker.fetch(new Request("https://app.example/api/v3/radios"), { ASSETS: assets });
+    assert.equal(badUpstream.status, 502);
+    assert.equal(badUpstream.headers.get("cache-control"), "no-store");
+
+    const methodNotAllowed = await worker.fetch(new Request("https://app.example/api/v3/radios", { method: "POST" }), { ASSETS: assets });
+    assert.equal(methodNotAllowed.status, 405);
+    assert.equal(methodNotAllowed.headers.get("allow"), "GET");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

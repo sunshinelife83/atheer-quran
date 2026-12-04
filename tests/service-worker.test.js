@@ -150,3 +150,25 @@ test("reports app-asset cache write failures while keeping the network response"
   assert.equal(worker.warnings.length, 1);
   assert.match(worker.warnings[0][0], /Could not cache the latest app asset/);
 });
+
+test("does not precache SEO links in index.html and bypasses SEO/API/llms routes", async () => {
+  const html = `
+    <link rel="stylesheet" href="/site/tokens.css">
+    <a href="/site/browse/">Browse</a>
+    <a href="/site/surah/001-alfathh">Fatiha</a>
+  `;
+  const worker = createWorker(html);
+  let installPromise;
+  worker.handlers.get("install")({ waitUntil(promise) { installPromise = promise; } });
+  await installPromise;
+  assert.equal(worker.entries.has("https://app.example/site/browse/"), false);
+  assert.equal(worker.entries.has("https://app.example/site/surah/001-alfathh"), false);
+
+  for (const path of ["/robots.txt", "/sitemap.xml", "/llms.txt", "/api/v3/radios", "/browse/", "/surah/001-alfathh"]) {
+    const bypassEvent = {
+      request: { method: "GET", url: `https://app.example${path}`, destination: "document" },
+      respondWith() { assert.fail(`${path} must bypass the service worker`); }
+    };
+    worker.handlers.get("fetch")(bypassEvent);
+  }
+});

@@ -3,6 +3,7 @@ const ACTIVE_RADIO_HOST = "qurango.net";
 
 /** Use the active Qurango audio host when API data contains its unavailable backup host. */
 export function normalizeRadioUrl(value) {
+  if (typeof value !== "string") return "";
   try {
     const url = new URL(value);
     if (url.hostname.toLowerCase() === UNAVAILABLE_RADIO_HOST) {
@@ -16,5 +17,8 @@ export function normalizeRadioUrl(value) {
 }
 
 export function normalizeRadios(radios) {
-  return radios.map((radio) => ({ ...radio, url: normalizeRadioUrl(radio.url) }));
+  if (!Array.isArray(radios)) return [];
+  return radios
+    .filter((radio) => radio && typeof radio === "object")
+    .map((radio) => ({ ...radio, url: normalizeRadioUrl(radio.url) }));
 }

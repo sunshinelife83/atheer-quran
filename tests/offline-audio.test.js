@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { deleteOfflineAudio, getOfflineAudio, listOfflineAudio, saveOfflineAudio } from "../src/storage/offline-audio.js";
+import {
+  deleteOfflineAudio,
+  getOfflineAudio,
+  listOfflineAudio,
+  listOfflineAudioMeta,
+  saveOfflineAudio
+} from "../src/storage/offline-audio.js";
 
 function installIndexedDb(testContext, { requestResult, abort = false }) {
   let closed = 0;
@@ -66,5 +72,14 @@ test("offline audio writes reject if the transaction aborts after request succes
   const closed = installIndexedDb(testContext, { requestResult: undefined, abort: true });
 
   await assert.rejects(saveOfflineAudio({ id: "hafs_1_1" }), /commit failed/);
+  assert.equal(closed(), 1);
+});
+
+test("listOfflineAudioMeta strips audioBlob without returning binary payloads", async (testContext) => {
+  const records = [{ id: "hafs_1_1", surahName: "سورة الفاتحة", audioBlob: { size: 1234 } }];
+  const closed = installIndexedDb(testContext, { requestResult: records });
+
+  const meta = await listOfflineAudioMeta();
+  assert.deepEqual(meta, [{ id: "hafs_1_1", surahName: "سورة الفاتحة" }]);
   assert.equal(closed(), 1);
 });

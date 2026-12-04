@@ -1,6 +1,6 @@
 # أثير القرآن
 
-تطبيق عربي RTL مبني بـVite وVanilla JavaScript للاستماع إلى الإذاعات والتلاوات، وتصفح السور والقراء، والتنزيل للاستماع دون اتصال. واجهة التطبيق التفاعلية باقية كما هي؛ يقدّم Cloudflare Worker صفحات HTML عامة مهيأة للفهرسة ويمرر metadata فقط، بينما يصل الصوت مباشرةً إلى مصدره.
+تطبيق عربي RTL مبني بـVite وVanilla JavaScript للاستماع إلى الإذاعات والتلاوات، وتصفح السور والقراء، والتنزيل للاستماع دون اتصال. يقدّم Cloudflare Worker صفحات HTML عامة مهيأة للفهرسة ومحركات الإجابة (SEO/AEO) ويمرر metadata فقط، بينما يصل الصوت مباشرةً إلى مصدره.
 
 ## التشغيل المحلي
 
@@ -22,45 +22,57 @@ npm run dev:worker
 ```bash
 npm run build
 npm test
+npm run deploy
 ```
 
-## صفحات الموقع وSEO
+## صفحات الموقع وSEO وAEO
 
-الواجهة الحالية ذات تبويبات client-side داخل `/`؛ الإعدادات والتنزيلات والسجل حالات داخل التطبيق وليست صفحات عامة مستقلة. أضيفت صفحات HTML مولدة على Worker، مع بياناتها الأساسية في HTML قبل JavaScript، وروابط عادية قابلة للزحف:
+الواجهة الحالية ذات تبويبات client-side داخل `/` مع دعم روابط عميقة مثل `/?tab=library&reciter=102` و`/?tab=radios&radio=2` و`/?q=...`. أضيفت صفحات HTML مولدة على Worker، مع بياناتها الأساسية في HTML قبل JavaScript، وروابط عادية قابلة للزحف:
 
-- `/` — الصفحة الرئيسية وروابط إلى المحتوى العام.
-- `/browse/` — فهرس كامل وروابط حقيقية للسور والقراء والإذاعات.
-- `/surah/{رقم-ومعرّف}` — مثل `/surah/001-alfathh`، مع رقم السورة وعدد الآيات ونوع النزول عندما يتوفر المصدر، وروابط القراء ومشغل صوت مباشر.
-- `/reciter/{id-slug}` — بيانات القارئ والروايات والسور المتاحة وروابط صفحاتها.
-- `/radio/{id-slug}` — اسم الإذاعة ومشغل مباشر وروابط لإذاعات أخرى.
+- `/` — الصفحة الرئيسية، وبيانات Schema.org (`WebSite` مع `SearchAction`، و`Organization`، و`WebPage`، و`FAQPage`)، وروابط إلى المحتوى العام.
+- `/browse/` — فهرس كامل (`CollectionPage` + `ItemList`) وروابط حقيقية للسور والقراء والإذاعات. كما تعيد `/surah/` و`/reciter/` و`/radio/` التوجيه 301 إلى الأقسام المقابلة في `/browse/`.
+- `/surah/{رقم-ومعرّف}` — مثل `/surah/001-alfathh`، مع قائمة `<dl>` لرقم السورة وعدد الآيات ونوع النزول وعدد التلاوات، ومشغل صوت مباشر، وروابط السورة السابقة والتالية، وبيانات `MusicComposition` و`AudioObject` و`FAQPage`.
+- `/reciter/{id-slug}` — صفحة `ProfilePage` + `Person` للقارئ والروايات والسور المتاحة وروابط صفحاتها.
+- `/radio/{id-slug}` — صفحة `RadioStation` + `AudioObject` لبث الإذاعة المباشر وروابط لإذاعات أخرى.
 - `/sitemap.xml` — Sitemap ديناميكي يضم الصفحة الرئيسية والفهرس وصفحات السور والقراء والإذاعات فقط.
-- `/robots.txt` — يسمح بالزحف ويعلن رابط Sitemap.
+- `/robots.txt` — يسمح بالزحف لمحركات البحث ومحركات الإجابة (`Googlebot`, `Bingbot`, `OAI-SearchBot`, `GPTBot`, `PerplexityBot`, `ClaudeBot`, `Google-Extended`) ويعلن رابط Sitemap.
+- `/llms.txt` — ملخص Markdown مهيأ لمحركات الذكاء الاصطناعي يوضح بنية الموقع وأنماط الروابط ومصادر البيانات.
 
-الصفحات العامة لها `title` وdescription وcanonical وOpen Graph وTwitter metadata فريدة و`lang="ar"`، مع JSON-LD من نوع `WebSite`/`WebPage` و`BreadcrumbList` بحسب الصفحة. صفحات الواجهة غير الموجودة ترجع 404 مع `noindex,follow`، وكذلك JSON APIs ترسل `X-Robots-Tag: noindex`. لا توجد نسخ لغوية متعددة، لذلك لا يضاف `hreflang`.
+الصفحات العامة لها `title` وdescription وcanonical و`hreflang="ar"` وOpen Graph (بما فيها `og:image` و`og:audio`) وTwitter metadata فريدة و`lang="ar"`. صفحات الأخطاء (404 / 502 / 503) ترجع `noindex,follow` مع `Cache-Control: no-store`، وكذلك JSON APIs ترسل `X-Robots-Tag: noindex`.
 
-تأتي بيانات السور والقراء والإذاعات من `mp3quran.net`، وعدد الآيات ونوع النزول من [Quran Cloud API](https://api.alquran.cloud/v1/surah). يخزن Worker الاستجابات مؤقتًا على شبكة Cloudflare. لا يمرر Worker الصوت ولا يحفظه.
+تأتي بيانات السور والقراء والإذاعات من `mp3quran.net`، وعدد الآيات ونوع النزول من [Quran Cloud API](https://api.alquran.cloud/v1/surah). يخزن Worker الاستجابات الناجحة مؤقتًا على شبكة Cloudflare مع مهلة زمنية للطلبات الخارجية. لا يمرر Worker الصوت ولا يحفظه.
 
 ## نطاق canonical
 
-يضبط `wrangler.toml` قيمة `SITE_URL` الحالية على `https://quran.athirquran.workers.dev`، وهي عنوان الإنتاج المستخدم لتوليد canonical و`og:url` وروابط Sitemap. أبقِ القيمة مطابقة لعنوان الإنتاج الفعلي؛ لا تستبدلها بعنوان تجريبي أو نطاق غير مربوط بالـWorker.
+يضبط `wrangler.toml` قيمة `SITE_URL` الحالية على `https://quran.athirquran.workers.dev`، وهي عنوان الإنتاج المستخدم لتوليد canonical و`og:url` وروابط Sitemap و`llms.txt`. أبقِ القيمة مطابقة لعنوان الإنتاج الفعلي؛ لا تستبدلها بعنوان تجريبي أو نطاق غير مربوط بالـWorker.
 
 ## Cloudflare Workers
 
-`wrangler.toml` يمرر الصفحات العامة و`/api/*` إلى Worker، ويخدم ملفات `dist` عبر Workers Static Assets. صفحات HTML الإضافية تُولد على Worker عند الطلب، لا بخادم Node دائم ولا بـWorkers Sites. لم يتم تنفيذ نشر Cloudflare ضمن مرحلة SEO هذه.
+`wrangler.toml` يمرر الصفحات العامة و`/api/*` و`/llms.txt` إلى Worker، ويخدم ملفات `dist` عبر Workers Static Assets. صفحات HTML الإضافية تُولد على Worker عند الطلب، لا بخادم Node دائم ولا بـWorkers Sites.
 
 ## الصوت والتخزين
 
-- روابط التلاوات والبث تعمل مباشرة من المتصفح؛ التنزيل الصريح للتشغيل دون اتصال يبقى في `IndexedDB`.
-- الإعدادات والمفضلة وتقدم السور تحفظ محليًا؛ توفر الإذاعات يعتمد على مزود البث الخارجي.
-- `public/sw.js` يخزن واجهة التطبيق دون طلبات metadata الخارجية أو ملفات الصوت.
+- روابط التلاوات والبث تعمل مباشرة من المتصفح؛ التنزيل الصريح للتشغيل دون اتصال يحفظ في `IndexedDB` (`AtheerQuranOfflineDB` / `offline_audios`).
+- قراءة قائمة التنزيلات تستخدم `listOfflineAudioMeta()` لتجنب تحميل ملفات الصوت (`audioBlob`) كلها في الذاكرة دفعة واحدة.
+- الإعدادات والمفضلة وتقدم السور تحفظ محليًا في `localStorage` (`atheer_theme`, `atheer_last_tab`, `atheer_volume`, `atheer_speed`, `atheer_auto_next`, `atheer_favorites_radios`, `atheer_favorites_reciters`, `atheer_local_progress`, `atheer_cached_radios`, `atheer_cached_reciters`).
+- `public/sw.js` يخزن ملفات واجهة التطبيق (HTML وCSS وJS والأيقونات والخطوط) دون صفحات SEO أو طلبات metadata APIs أو ملفات الصوت.
+
+## الصيانة والنشر
+
+- عند تغيير ملفات واجهة التطبيق أو `index.html` أو `styles.css`، حدّث رقم النسخة `CACHE_NAME` في `public/sw.js`.
+- عند تغيير قوالب Worker أو رأس الصفحة الرئيسية، حدّث `HTML_CACHE_VERSION` و`HOMEPAGE_CACHE_VERSION` في `src/worker/cache.js`.
+- قبل أي نشر، شغّل `npm test` ثم `npm run build` وتأكد من ضبط `SITE_URL` في `wrangler.toml` قبل `npm run deploy`.
 
 ## البنية
 
-- `index.html`, `app.js`, `styles.css`: التطبيق والواجهة الحالية.
-- `public/tokens.css`, `public/theme.js`: رموز الألوان المشتركة وتهيئة المظهر قبل عرض التطبيق وصفحات المحتوى العامة.
-- `src/ui/view-transition.js`: انتقالات تغيير العرض، مع تجاوز الحركة عند إخفاء الصفحة أو تفضيل تقليل الحركة.
-- `src/worker.js`: صفحات المحتوى العامة، metadata، Sitemap وrobots وproxy بيانات API.
-- `src/seo.js`, `public/seo.css`: توليد الروابط والـslugs وHTML الدلالي وتنسيق صفحات المحتوى.
-- `src/api/metadata.js`: التحقق من metadata الخارجية وإسقاط الحقول غير المستخدمة قبل إدخالها إلى حالة التطبيق.
-- `src/storage/offline-audio.js`: عمليات `IndexedDB` للتنزيلات، ولا تُعد العملية ناجحة حتى يكتمل الـtransaction.
-- `tests/`: اختبارات وحدات وتكامل لصفحات SEO وWorker.
+- `index.html`, `app.js`, `styles.css`: نقطة دخول التطبيق وتنسيقات الواجهة التفاعلية.
+- `public/`: الرموز المشتركة (`tokens.css`, `theme.js`, `seo.css`), `sw.js`, `manifest.webmanifest`, الأيقونات، الخطوط، وملفات التحقق لمحركات البحث.
+- `src/data/`: بيانات السور وأسمائها (`quran.js`) وقوائم الإذاعات وتصنيفها وتجميع الروايات (`radios.js`).
+- `src/state/`: إدارة الحالة المحلية والتخزين والروابط العميقة (`store.js`).
+- `src/player/`: متحكم مشغل الصوت والتنزيل وحفظ التقدم (`controller.js`).
+- `src/views/`, `src/ui/`: قوالب العرض (`renderers.js`), محرك تحديث العرض (`view-engine.js`), الانتقالات (`view-transition.js`), والأيقونات (`icons.js`).
+- `src/audio/`: استعادة البث المباشر (`radio-recovery.js`) وتطبيع روابط الإذاعات (`radio-url.js`).
+- `src/api/metadata.js`: التحقق من metadata الخارجية وتطبيعها وإسقاط الحقول غير المستخدمة.
+- `src/storage/offline-audio.js`: عمليات `IndexedDB` للتنزيلات مع التحقق من المعاملات وقراءة metadata بكفاءة.
+- `src/seo.js`, `src/worker.js`, `src/worker/`: خادم Cloudflare Worker (`cache.js`, `upstream.js`, `pages.js`) وتوليد صفحات SEO/AEO وSitemap وrobots و`llms.txt` وproxy API.
+- `tests/`: اختبارات الوحدات والتكامل للواجهة وWorker وSEO والتخزين وService Worker.

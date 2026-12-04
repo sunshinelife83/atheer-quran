@@ -8,27 +8,33 @@ export class RadioRecovery {
     this.onStatus = onStatus;
     this.retryDelays = options.retryDelays ?? DEFAULT_RETRY_DELAYS;
     this.stallGracePeriod = options.stallGracePeriod ?? STALL_GRACE_PERIOD;
-    this.schedule = options.setTimeout ?? globalThis.setTimeout;
-    this.cancel = options.clearTimeout ?? globalThis.clearTimeout;
+    this.schedule = options.setTimeout ?? ((...args) => globalThis.setTimeout(...args));
+    this.cancel = options.clearTimeout ?? ((...args) => globalThis.clearTimeout(...args));
     this.url = "";
     this.timer = null;
+    this.pendingKind = null;
     this.attempt = 0;
+    this.sessionId = 0;
     this.enabled = false;
     this.userPaused = false;
-    this.retrying = false;
 
     this.onPlaying = () => {
       if (!this.enabled) return;
       this.clearTimer();
       this.attempt = 0;
-      this.retrying = false;
       this.onStatus("live", 0);
     };
     this.onWaiting = () => {
-      if (this.enabled && !this.userPaused) this.scheduleRetry(STALL_GRACE_PERIOD, "interrupted");
+      if (this.enabled && !this.userPaused) {
+        this.scheduleRetry(this.stallGracePeriod, "interrupted");
+      }
     };
     this.onFailure = () => {
-      if (this.enabled && !this.userPaused) this.scheduleRetry();
+      if (!this.enabled || this.userPaused) return;
+      if (this.timer !== null && this.pendingKind === "interrupted") {
+        this.clearTimer();
+      }
+      this.scheduleRetry();
     };
     media.addEventListener("playing", this.onPlaying);
     media.addEventListener("waiting", this.onWaiting);
@@ -39,6 +45,7 @@ export class RadioRecovery {
 
   start(url) {
     this.stop();
+    this.sessionId += 1;
     this.url = url;
     this.enabled = true;
     this.userPaused = false;
@@ -47,22 +54,24 @@ export class RadioRecovery {
 
   pause() {
     if (!this.enabled) return;
+    this.sessionId += 1;
     this.userPaused = true;
-    this.retrying = false;
     this.clearTimer();
     this.onStatus("paused", this.attempt);
   }
 
   resume() {
     if (!this.enabled) return;
+    this.sessionId += 1;
     this.userPaused = false;
     this.clearTimer();
+    this.onStatus("connecting", this.attempt);
   }
 
   stop() {
+    this.sessionId += 1;
     this.enabled = false;
     this.userPaused = false;
-    this.retrying = false;
     this.url = "";
     this.attempt = 0;
     this.clearTimer();
@@ -80,24 +89,29 @@ export class RadioRecovery {
   clearTimer() {
     if (this.timer !== null) this.cancel(this.timer);
     this.timer = null;
+    this.pendingKind = null;
   }
 
   scheduleRetry(delay, status = "retrying") {
     if (this.timer !== null || !this.enabled || this.userPaused) return;
     const nextAttempt = this.attempt + 1;
     const backoff = this.retryDelays[Math.min(this.attempt, this.retryDelays.length - 1)];
-    this.onStatus(status, nextAttempt);
+    const activeSession = this.sessionId;
+    this.pendingKind = status;
+    if (status !== "retrying") {
+      this.onStatus(status, nextAttempt);
+    }
     this.timer = this.schedule(() => {
       this.timer = null;
-      if (!this.enabled || this.userPaused || !this.url) return;
+      this.pendingKind = null;
+      if (!this.enabled || this.userPaused || !this.url || activeSession !== this.sessionId) return;
       this.attempt = nextAttempt;
-      this.retrying = true;
       this.onStatus("retrying", this.attempt);
       try {
         this.media.src = this.url;
         this.media.load();
         Promise.resolve(this.media.play()).catch((error) => {
-          this.retrying = false;
+          if (activeSession !== this.sessionId || !this.enabled || this.userPaused) return;
           if (error?.name === "NotAllowedError") {
             this.userPaused = true;
             this.onStatus("interaction-required", this.attempt);
@@ -106,8 +120,7 @@ export class RadioRecovery {
           this.scheduleRetry();
         });
       } catch {
-        this.retrying = false;
-        this.scheduleRetry();
+        if (activeSession === this.sessionId) this.scheduleRetry();
       }
     }, delay ?? backoff);
   }

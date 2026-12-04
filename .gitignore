@@ -8,3 +8,6 @@ coverage/
 .env*
 !.env.example
 testsprite_tests/
+__pycache__/
+*.pyc
+browser-screenshots/
