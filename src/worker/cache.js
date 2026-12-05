@@ -1,6 +1,8 @@
+const BUILD_VERSION = typeof __BUILD_VERSION__ === "string" ? __BUILD_VERSION__ : "dev";
+
 export const CACHE_SECONDS = 3600;
-export const HTML_CACHE_VERSION = "seo-assets-v3";
-export const HOMEPAGE_CACHE_VERSION = "seo-home-links-v4";
+export const HTML_CACHE_VERSION = `seo-assets-${BUILD_VERSION}`;
+export const HOMEPAGE_CACHE_VERSION = `seo-home-${BUILD_VERSION}`;
 export const BROWSER_CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=86400";
 export const EDGE_CACHE_CONTROL = "public, max-age=3600, stale-while-revalidate=86400";
 

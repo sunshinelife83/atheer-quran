@@ -48,7 +48,7 @@ npm run deploy
 
 ## Cloudflare Workers
 
-يُدار نشر العامل عبر `cf` CLI ([cloudflare.config.ts](cloudflare.config.ts) و[wrangler.config.ts](wrangler.config.ts)) لتمرير الصفحات العامة و`/api/*` و`/llms.txt` إلى Worker، وخدمة ملفات `dist` عبر Workers Static Assets. صفحات HTML الإضافية تُولد على Worker عند الطلب، لا بخادم Node دائم ولا بـWorkers Sites.
+يُدار نشر العامل عبر `cf` CLI ([cloudflare.config.ts](cloudflare.config.ts) و[vite.config.js](vite.config.js)) لتمرير الصفحات العامة و`/api/*` و`/llms.txt` إلى Worker، وخدمة ملفات البناء عبر Workers Static Assets. صفحات HTML الإضافية تُولد على Worker عند الطلب، لا بخادم Node دائم ولا بـWorkers Sites.
 
 ## الصوت والتخزين
 
@@ -59,8 +59,8 @@ npm run deploy
 
 ## الصيانة والنشر
 
-- عند تغيير ملفات واجهة التطبيق أو `index.html` أو `styles.css`، حدّث رقم النسخة `CACHE_NAME` في `public/sw.js` (حاليًا `atheer-quran-v14`).
-- عند تغيير قوالب Worker أو رأس الصفحة الرئيسية، حدّث `HTML_CACHE_VERSION` و`HOMEPAGE_CACHE_VERSION` في `src/worker/cache.js`.
+- عند تغيير ملفات واجهة التطبيق أو `index.html` أو `styles.css`، حدّث رقم النسخة `CACHE_NAME` في `public/sw.js` (حاليًا `atheer-quran-v15`).
+- مفاتيح كاش Worker (`HTML_CACHE_VERSION` و`HOMEPAGE_CACHE_VERSION` في `src/worker/cache.js`) تتحدث تلقائيًا عند كل بناء عبر `__BUILD_VERSION__` في `vite.config.js`.
 - قبل أي نشر، شغّل `npm test` ثم `npm run build` وتأكد من ضبط `SITE_URL` في [cloudflare.config.ts](cloudflare.config.ts) قبل `npm run deploy`.
 
 ## البنية
