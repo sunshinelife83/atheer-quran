@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "atheer-quran-";
-const CACHE_NAME = `${CACHE_PREFIX}v15`;
+const CACHE_NAME = `${CACHE_PREFIX}v16`;
 const SCOPE_URL = new URL(self.registration.scope);
 const INDEX_URL = new URL("index.html", SCOPE_URL).href;
 

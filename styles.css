@@ -65,6 +65,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .shell { width: min(1180px, calc(100% - 40px)); margin-inline: auto; }
 .main { padding: 28px 0 40px; }
 
+#view { min-height: 560px; }
 #view:focus:not(:focus-visible) { outline: none; }
 #view:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 
@@ -309,7 +310,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 }
 .home-copy h2.mushaf-verse {
   max-width: none;
-  min-height: 44px;
+  min-height: 48px;
   font-family: "QPC V2 Page 574", serif;
   font-size: clamp(1.6rem, 3.6vw, 2.35rem);
   font-weight: 400;
@@ -977,6 +978,7 @@ input[type="range"]::-moz-range-thumb {
 
 @media (max-width: 900px) {
   body.has-player { padding-bottom: 220px; }
+  #view { min-height: 920px; }
   .home-grid { grid-template-columns: 1fr; }
   .quick-grid { grid-template-columns: 1fr 1fr; }
   .player-inner { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 12px 16px; }
