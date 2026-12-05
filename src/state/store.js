@@ -34,9 +34,10 @@ export function writeStorage(key, value) {
 }
 
 export function readJson(key, fallback) {
+  const raw = readStorage(key);
+  if (!raw) return fallback;
   try {
-    const raw = readStorage(key);
-    const stored = JSON.parse(raw || JSON.stringify(fallback));
+    const stored = JSON.parse(raw);
     const validShape = Array.isArray(fallback)
       ? Array.isArray(stored)
       : stored !== null && typeof stored === "object" && !Array.isArray(stored);
@@ -51,6 +52,14 @@ export function readJson(key, fallback) {
 
 export function writeJson(key, value) {
   writeStorage(key, JSON.stringify(value));
+}
+
+export function scheduleIdleTask(task, timeout = 1200) {
+  if (typeof globalThis.requestIdleCallback === "function") {
+    globalThis.requestIdleCallback(() => task(), { timeout });
+    return;
+  }
+  setTimeout(task, 50);
 }
 
 export function parseVolume(raw, fallback = 0.8) {
@@ -95,15 +104,12 @@ export function parseDeepLink(search = "") {
   const params = new URLSearchParams(search);
   const tab = params.get("tab");
   const query = params.get("q") || "";
-  const reciterId = Number(params.get("reciter")) || 0;
-  const surahId = Number(params.get("surah")) || 0;
-  const radioId = Number(params.get("radio")) || 0;
   return {
     tab: VALID_TABS.has(tab) ? tab : (query ? "radios" : ""),
     query,
-    reciterId,
-    surahId,
-    radioId
+    reciterId: Number(params.get("reciter")) || 0,
+    surahId: Number(params.get("surah")) || 0,
+    radioId: Number(params.get("radio")) || 0
   };
 }
 
@@ -122,6 +128,7 @@ export function createInitialState() {
     radioCountry: "all",
     onlyFavoriteRadios: false,
     radios: [],
+    radiosById: new Map(),
     categorizedRadios: {},
     reciters: [],
     groupedRewayat: {},

@@ -1,13 +1,10 @@
 import { parseSurahList } from "../api/metadata.js";
 import { SUWAR, formatTime, normalizeArabic, padSurah } from "../data/quran.js";
 import { escapeHtml } from "../seo.js";
-import {
-  buildDownloadTree,
-  downloadedSizeMb,
-  getLatestProgress,
-  makeTrackKey
-} from "../state/store.js";
+import { buildDownloadTree, downloadedSizeMb, getLatestProgress, makeTrackKey } from "../state/store.js";
 import { ICONS } from "../ui/icons.js";
+
+const INITIAL_GRID_BATCH = 36;
 
 export function sectionHeader(title, subtitle, searchId, placeholder, value = "") {
   return `
@@ -74,6 +71,19 @@ function isCurrentSurahPlaying(state, audioEl, reciterId, moshafId, surahId) {
   if (Number(track.reciterId) !== Number(reciterId) || Number(track.surahId) !== Number(surahId)) return false;
   if (moshafId && track.moshafId) return Number(track.moshafId) === Number(moshafId);
   return true;
+}
+
+function buildChunkedGrid(items, renderItem, emptyTitle, emptyText) {
+  if (!items.length) {
+    return { html: empty(emptyTitle, emptyText), remainingItems: [], renderItem, totalCount: 0 };
+  }
+  const initial = items.slice(0, INITIAL_GRID_BATCH);
+  return {
+    html: `<div class="grid">${initial.map(renderItem).join("")}</div>`,
+    remainingItems: items.slice(INITIAL_GRID_BATCH),
+    renderItem,
+    totalCount: items.length
+  };
 }
 
 export function buildHomeMarkup(state, audioEl) {
@@ -241,14 +251,16 @@ export function filterRadios(state) {
   return list;
 }
 
-export function buildRadiosResultsMarkup(state, audioEl) {
-  const list = filterRadios(state);
-  return list.length
-    ? `<div class="grid">${list.map((radio) => radioCard(radio, state, audioEl)).join("")}</div>`
-    : empty("لا توجد نتائج", "جرّب تعديل كلمة البحث أو اختر تصنيفًا آخر");
+export function buildRadiosResultsPayload(state, audioEl) {
+  return buildChunkedGrid(
+    filterRadios(state),
+    (radio) => radioCard(radio, state, audioEl),
+    "لا توجد نتائج",
+    "جرّب تعديل كلمة البحث أو اختر تصنيفًا آخر"
+  );
 }
 
-export function buildRadiosMarkup(state, audioEl) {
+export function buildRadiosPayload(state, audioEl) {
   const labels = [
     ["all", "كل الإذاعات"],
     ["reciters", "إذاعات القراء"],
@@ -260,7 +272,8 @@ export function buildRadiosMarkup(state, audioEl) {
   ];
   const countryList = state.categorizedRadios.countries || [];
   const countries = [...new Set(countryList.map((radio) => radio.country).filter(Boolean))];
-  return `
+  const results = buildRadiosResultsPayload(state, audioEl);
+  const html = `
     ${sectionHeader("الإذاعات والبث المباشر", `${state.radios.length} محطة وقناة`, "radioSearch", "ابحث عن إذاعة أو قارئ", state.searches.radios)}
     ${navigator.onLine ? "" : `<div class="offline-callout" role="status">البث المباشر يحتاج إلى اتصال بالإنترنت؛ تنزيلاتك الصوتية متاحة دون اتصال</div>`}
     <div class="pills radio-category-pills">
@@ -268,8 +281,9 @@ export function buildRadiosMarkup(state, audioEl) {
       <button class="pill ${state.onlyFavoriteRadios ? "active" : ""}" data-fav-radios aria-pressed="${state.onlyFavoriteRadios}">المفضلة <span class="meta">${state.favoritesRadios.length}</span></button>
     </div>
     ${state.radioCategory === "countries" && !state.onlyFavoriteRadios ? `<div class="pills radio-country-pills" aria-label="تصفية الإذاعات حسب البلد"><button class="pill ${state.radioCountry === "all" ? "active" : ""}" data-radio-country="all" aria-pressed="${state.radioCountry === "all"}">كل البلدان</button>${countries.map((country) => `<button class="pill ${state.radioCountry === country ? "active" : ""}" data-radio-country="${escapeHtml(country)}" aria-pressed="${state.radioCountry === country}">${escapeHtml(country)}</button>`).join("")}</div>` : ""}
-    <div data-results-container>${buildRadiosResultsMarkup(state, audioEl)}</div>
+    <div data-results-container>${results.html}</div>
   `;
+  return { ...results, html };
 }
 
 export function reciterCard(reciter, state) {
@@ -310,31 +324,34 @@ export function surahCard(surah, reciter, riwayahName, state, audioEl) {
   `;
 }
 
-export function buildLibraryResultsMarkup(state, audioEl) {
+export function buildLibraryResultsPayload(state, audioEl) {
   if (state.libraryStep === "reciters") {
     const group = state.groupedRewayat[state.selectedRewayahKey];
-    if (!group) return "";
+    if (!group) return { html: "", remainingItems: [], renderItem: null, totalCount: 0 };
     const query = normalizeArabic(state.searches.reciters);
-    const list = group.reciters.filter((reciter) => normalizeArabic(reciter.reciterName).includes(query));
-    return list.length
-      ? `<div class="grid">${list.map((reciter) => reciterCard(reciter, state)).join("")}</div>`
-      : empty("لا يوجد قراء", "لا توجد أسماء تطابق البحث الحالي");
+    const list = query
+      ? group.reciters.filter((reciter) => normalizeArabic(reciter.reciterName).includes(query))
+      : group.reciters;
+    return buildChunkedGrid(list, (reciter) => reciterCard(reciter, state), "لا يوجد قراء", "لا توجد أسماء تطابق البحث الحالي");
   }
   if (state.libraryStep === "suwar") {
     const reciter = state.selectedReciter;
     const group = state.groupedRewayat[state.selectedRewayahKey];
-    if (!reciter || !group) return "";
-    const available = parseSurahList(reciter.moshaf.surah_list);
+    if (!reciter || !group) return { html: "", remainingItems: [], renderItem: null, totalCount: 0 };
+    const available = new Set(parseSurahList(reciter.moshaf.surah_list));
     const query = normalizeArabic(state.searches.suwar);
-    const suwar = SUWAR.filter((surah) => available.includes(surah.id) && normalizeArabic(surah.name).includes(query));
-    return suwar.length
-      ? `<div class="grid">${suwar.map((surah) => surahCard(surah, reciter, group.riwayahName, state, audioEl)).join("")}</div>`
-      : empty("لا توجد سور", "لا توجد سورة تطابق البحث الحالي");
+    const suwar = SUWAR.filter((surah) => available.has(surah.id) && (!query || normalizeArabic(surah.name).includes(query)));
+    return buildChunkedGrid(
+      suwar,
+      (surah) => surahCard(surah, reciter, group.riwayahName, state, audioEl),
+      "لا توجد سور",
+      "لا توجد سورة تطابق البحث الحالي"
+    );
   }
-  return "";
+  return { html: "", remainingItems: [], renderItem: null, totalCount: 0 };
 }
 
-export function buildLibraryMarkup(state, audioEl) {
+export function buildLibraryPayload(state, audioEl) {
   if (state.libraryStep === "reciters" && !state.groupedRewayat[state.selectedRewayahKey]) {
     state.libraryStep = "rewayat";
   }
@@ -357,26 +374,29 @@ export function buildLibraryMarkup(state, audioEl) {
     `;
   }
 
+  const results = buildLibraryResultsPayload(state, audioEl);
   if (state.libraryStep === "reciters") {
     const group = state.groupedRewayat[state.selectedRewayahKey];
-    return `
+    const html = `
       <div class="crumb-wrap">
         <button class="back-button" data-back-library>${ICONS.chevronRight}<span>العودة للروايات</span></button>
         ${sectionHeader(group.riwayahName, "اختر قارئًا لعرض السور", "reciterSearch", "ابحث عن قارئ", state.searches.reciters)}
       </div>
-      <div data-results-container>${buildLibraryResultsMarkup(state, audioEl)}</div>
+      <div data-results-container>${results.html}</div>
     `;
+    return { ...results, html };
   }
 
   const reciter = state.selectedReciter;
   const group = state.groupedRewayat[state.selectedRewayahKey];
-  return `
+  const html = `
     <div class="crumb-wrap">
       <button class="back-button" data-back-library>${ICONS.chevronRight}<span>العودة للقراء</span></button>
       ${sectionHeader(`سور القرآن - ${reciter.reciterName}`, `${reciter.moshaf.name} · ${group.riwayahName}`, "surahSearch", "ابحث عن سورة", state.searches.suwar)}
     </div>
-    <div data-results-container>${buildLibraryResultsMarkup(state, audioEl)}</div>
+    <div data-results-container>${results.html}</div>
   `;
+  return { ...results, html };
 }
 
 export function downloadCard(track, state, audioEl) {
@@ -398,17 +418,15 @@ export function downloadCard(track, state, audioEl) {
   `;
 }
 
-export function buildDownloadsResultsMarkup(state, audioEl) {
+export function buildDownloadsResultsPayload(state, audioEl) {
   const tree = buildDownloadTree(state.downloaded);
   const reciter = tree[state.selectedDownloadRewayah]?.[state.selectedDownloadReciterId];
   const query = normalizeArabic(state.searches.downloads);
   const tracks = (reciter?.tracks || []).filter((track) => normalizeArabic(track.surahName).includes(query));
-  return tracks.length
-    ? `<div class="grid">${tracks.map((track) => downloadCard(track, state, audioEl)).join("")}</div>`
-    : empty("لا توجد سور", "لا توجد سورة محفوظة تطابق البحث");
+  return buildChunkedGrid(tracks, (track) => downloadCard(track, state, audioEl), "لا توجد سور", "لا توجد سورة محفوظة تطابق البحث");
 }
 
-export function buildDownloadsMarkup(state, audioEl) {
+export function buildDownloadsPayload(state, audioEl) {
   const sizeMb = downloadedSizeMb(state.downloaded);
   if (!state.downloaded.length) {
     state.downloadsStep = "rewayat";
@@ -446,13 +464,15 @@ export function buildDownloadsMarkup(state, audioEl) {
   }
 
   const reciter = tree[state.selectedDownloadRewayah][state.selectedDownloadReciterId];
-  return `
+  const results = buildDownloadsResultsPayload(state, audioEl);
+  const html = `
     <div class="crumb-wrap">
       <button class="back-button" data-back-downloads>${ICONS.chevronRight}<span>العودة للقراء</span></button>
       ${sectionHeader(`ملفات الشيخ ${reciter?.reciterName || ""}`, state.selectedDownloadRewayah, "downloadSearch", "ابحث في تنزيلاتك", state.searches.downloads)}
     </div>
-    <div data-results-container>${buildDownloadsResultsMarkup(state, audioEl)}</div>
+    <div data-results-container>${results.html}</div>
   `;
+  return { ...results, html };
 }
 
 export function buildHistoryMarkup(state, audioEl) {

@@ -8,27 +8,28 @@ import {
   createInitialState,
   onStorageFailure,
   readJson,
+  scheduleIdleTask,
   writeJson,
   writeStorage
 } from "./src/state/store.js";
 import { ICONS } from "./src/ui/icons.js";
 import {
   acknowledgeControl,
-  setViewHtml,
+  renderView,
   swapButtonIcon,
   syncRangeFill,
   syncTabIndicator,
   updateViewResults
 } from "./src/ui/view-engine.js";
 import {
-  buildDownloadsMarkup,
-  buildDownloadsResultsMarkup,
+  buildDownloadsPayload,
+  buildDownloadsResultsPayload,
   buildHistoryMarkup,
   buildHomeMarkup,
-  buildLibraryMarkup,
-  buildLibraryResultsMarkup,
-  buildRadiosMarkup,
-  buildRadiosResultsMarkup,
+  buildLibraryPayload,
+  buildLibraryResultsPayload,
+  buildRadiosPayload,
+  buildRadiosResultsPayload,
   buildSettingsMarkup,
   empty,
   loading,
@@ -89,22 +90,25 @@ onStorageFailure(() => {
 });
 
 const state = createInitialState();
+if (state.pendingDeepLink?.tab) state.activeTab = state.pendingDeepLink.tab;
+if (state.pendingDeepLink?.query) state.searches.radios = state.pendingDeepLink.query;
 
-if (state.pendingDeepLink?.tab) {
-  state.activeTab = state.pendingDeepLink.tab;
-}
-if (state.pendingDeepLink?.query) {
-  state.searches.radios = state.pendingDeepLink.query;
+let radiosRequest = null;
+let recitersRequest = null;
+let cachedRadiosSig = "";
+let cachedRecitersSig = "";
+
+function listSignature(records) {
+  if (!records.length) return "0";
+  return `${records.length}:${records[0].id}:${records[records.length - 1].id}`;
 }
 
-function setTheme(theme, persist = true) {
+function setTheme(theme, { persist = true } = {}) {
   state.theme = theme;
   document.documentElement.dataset.theme = theme;
   document.body.classList.toggle("light", theme === "light");
   if (els.themeIcon) els.themeIcon.innerHTML = theme === "light" ? ICONS.sun : ICONS.moon;
-  if (els.themeColorMeta) {
-    els.themeColorMeta.setAttribute("content", theme === "light" ? "#f6f8f7" : "#101817");
-  }
+  if (els.themeColorMeta) els.themeColorMeta.setAttribute("content", theme === "light" ? "#f6f8f7" : "#101817");
   if (persist) {
     state.themeManuallySet = true;
     writeStorage("atheer_theme", theme);
@@ -125,8 +129,20 @@ function notifyOffline(message) {
   return true;
 }
 
-function setView(markup, options = {}) {
-  setViewHtml(els.view, els.viewAnnouncement, state.activeTab, markup, options);
+function setView(payload, options = {}) {
+  renderView(els.view, {
+    announcementEl: els.viewAnnouncement,
+    activeTab: state.activeTab,
+    payload,
+    ...options
+  });
+}
+
+function applyRadiosList(radios) {
+  state.radios = radios;
+  state.radiosById = new Map(radios.map((radio) => [Number(radio.id), radio]));
+  state.categorizedRadios = categorizeRadios(radios);
+  cachedRadiosSig = listSignature(radios);
 }
 
 function scrollRadioPillIntoView(container, button) {
@@ -165,51 +181,68 @@ async function fetchMetadata(endpoint, collection) {
   return records;
 }
 
-async function fetchRadios() {
-  const cachedRecords = normalizeRadioMetadata(readJson("atheer_cached_radios", []));
-  const cached = mergeRadioSources(normalizeRadios(cachedRecords));
-  if (cached.length) {
-    state.radios = cached;
-    state.categorizedRadios = categorizeRadios(cached);
-    writeJson("atheer_cached_radios", cached);
-    fetchMetadata("radios", "radios").then((radios) => {
-      state.radios = mergeRadioSources(normalizeRadios(radios));
-      state.categorizedRadios = categorizeRadios(state.radios);
-      writeJson("atheer_cached_radios", state.radios);
-      if (state.activeTab === "radios") render();
-      else if (state.activeTab === "home") refreshHomeRadioFavorites(els.view, state);
-    }).catch((error) => console.warn("[أثير] Could not refresh cached radios.", error));
-    return;
-  }
+function fetchRadios() {
+  if (radiosRequest) return radiosRequest;
+  radiosRequest = (async () => {
+    const cachedRecords = normalizeRadioMetadata(readJson("atheer_cached_radios", []));
+    const cached = mergeRadioSources(normalizeRadios(cachedRecords));
+    if (cached.length) {
+      applyRadiosList(cached);
+      fetchMetadata("radios", "radios").then((radios) => {
+        const merged = mergeRadioSources(normalizeRadios(radios));
+        const nextSig = listSignature(merged);
+        if (nextSig === cachedRadiosSig) return;
+        applyRadiosList(merged);
+        scheduleIdleTask(() => writeJson("atheer_cached_radios", merged));
+        if (state.activeTab === "radios") render();
+        else if (state.activeTab === "home") refreshHomeRadioFavorites(els.view, state);
+      }).catch((error) => console.warn("[أثير] Could not refresh cached radios.", error));
+      return;
+    }
 
-  try {
-    state.radios = mergeRadioSources(normalizeRadios(await fetchMetadata("radios", "radios")));
-  } catch (error) {
-    console.warn("[أثير] Radio metadata is unavailable; using built-in stations.", error);
-    state.radios = mergeRadioSources(FALLBACK_RADIOS);
-  }
-  writeJson("atheer_cached_radios", state.radios);
-  state.categorizedRadios = categorizeRadios(state.radios);
+    try {
+      applyRadiosList(mergeRadioSources(normalizeRadios(await fetchMetadata("radios", "radios"))));
+    } catch (error) {
+      console.warn("[أثير] Radio metadata is unavailable; using built-in stations.", error);
+      applyRadiosList(mergeRadioSources(FALLBACK_RADIOS));
+    }
+    scheduleIdleTask(() => writeJson("atheer_cached_radios", state.radios));
+  })().finally(() => {
+    radiosRequest = null;
+  });
+  return radiosRequest;
 }
 
-async function fetchReciters() {
-  const cached = normalizeReciterMetadata(readJson("atheer_cached_reciters", []));
-  if (cached.length) {
-    state.reciters = cached;
-    state.groupedRewayat = groupReciters(cached);
-    fetchMetadata("reciters", "reciters").then((reciters) => {
-      const sorted = reciters.sort((a, b) => a.name.localeCompare(b.name, "ar"));
-      state.reciters = sorted;
-      state.groupedRewayat = groupReciters(sorted);
-      writeJson("atheer_cached_reciters", sorted);
-      if (state.activeTab === "library") render();
-    }).catch((error) => console.warn("[أثير] Could not refresh cached reciters.", error));
-    return;
-  }
+function fetchReciters() {
+  if (recitersRequest) return recitersRequest;
+  recitersRequest = (async () => {
+    const cached = normalizeReciterMetadata(readJson("atheer_cached_reciters", []));
+    if (cached.length) {
+      state.reciters = cached;
+      state.groupedRewayat = groupReciters(cached);
+      cachedRecitersSig = listSignature(cached);
+      fetchMetadata("reciters", "reciters").then((reciters) => {
+        const sorted = reciters.sort((a, b) => a.name.localeCompare(b.name, "ar"));
+        const nextSig = listSignature(sorted);
+        if (nextSig === cachedRecitersSig) return;
+        state.reciters = sorted;
+        state.groupedRewayat = groupReciters(sorted);
+        cachedRecitersSig = nextSig;
+        scheduleIdleTask(() => writeJson("atheer_cached_reciters", sorted));
+        if (state.activeTab === "library") render();
+      }).catch((error) => console.warn("[أثير] Could not refresh cached reciters.", error));
+      return;
+    }
 
-  state.reciters = (await fetchMetadata("reciters", "reciters")).sort((a, b) => a.name.localeCompare(b.name, "ar"));
-  writeJson("atheer_cached_reciters", state.reciters);
-  state.groupedRewayat = groupReciters(state.reciters);
+    const sorted = (await fetchMetadata("reciters", "reciters")).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+    state.reciters = sorted;
+    state.groupedRewayat = groupReciters(sorted);
+    cachedRecitersSig = listSignature(sorted);
+    scheduleIdleTask(() => writeJson("atheer_cached_reciters", sorted));
+  })().finally(() => {
+    recitersRequest = null;
+  });
+  return recitersRequest;
 }
 
 const player = createPlayerController({
@@ -219,18 +252,22 @@ const player = createPlayerController({
   onNotifyOffline: notifyOffline
 });
 
-function renderRadios() {
+function renderRadios({ animate = true } = {}) {
   if (!state.radios.length) {
-    setView(loading("جاري تحميل الإذاعات..."));
-    fetchRadios().then(render);
+    setView(loading("جاري تحميل الإذاعات..."), { animate: false });
+    fetchRadios().then(() => {
+      if (state.activeTab === "radios") renderRadios({ animate: false });
+    });
     return;
   }
-  setView(buildRadiosMarkup(state, els.audio), { afterCommit: syncRadioPillsScroll });
+  setView(buildRadiosPayload(state, els.audio), { animate, afterCommit: syncRadioPillsScroll });
 }
 
 function loadLibrary() {
-  setView(loading("جاري جلب القراء والروايات..."));
-  Promise.all([fetchReciters(), player.refreshDownloads()]).then(render).catch((error) => {
+  setView(loading("جاري جلب القراء والروايات..."), { animate: false });
+  Promise.all([fetchReciters(), player.refreshDownloads()]).then(() => {
+    if (state.activeTab === "library") renderLibrary({ animate: false });
+  }).catch((error) => {
     console.error("[أثير] Could not load the recitation library.", error);
     setView(empty(
       "تعذر تحميل المكتبة",
@@ -240,7 +277,7 @@ function loadLibrary() {
   });
 }
 
-function renderLibrary() {
+function renderLibrary({ animate = true } = {}) {
   if (!Object.keys(state.groupedRewayat).length) {
     if (!navigator.onLine) {
       setView(empty("المكتبة غير متاحة دون اتصال", "يمكنك الاستماع إلى السور التي نزّلتها مسبقًا", '<button class="cta-button" type="button" data-go-tab="downloads">عرض تنزيلاتي</button>'));
@@ -249,7 +286,7 @@ function renderLibrary() {
     loadLibrary();
     return;
   }
-  setView(buildLibraryMarkup(state, els.audio));
+  setView(buildLibraryPayload(state, els.audio), { animate });
 }
 
 async function renderDownloads() {
@@ -264,7 +301,7 @@ async function renderDownloads() {
     ));
     return;
   }
-  setView(buildDownloadsMarkup(state, els.audio));
+  setView(buildDownloadsPayload(state, els.audio));
 }
 
 function render() {
@@ -309,14 +346,10 @@ function applyPendingDeepLink() {
       }
     }
   }
-  if (link.radioId && state.radios.length) {
-    const radio = state.radios.find((item) => item.id === link.radioId);
-    if (radio) {
-      state.activeTab = "radios";
-      state.pendingDeepLink = null;
-      render();
-      return;
-    }
+  if (link.radioId && state.radiosById.has(link.radioId)) {
+    state.activeTab = "radios";
+    state.pendingDeepLink = null;
+    render();
   }
 }
 
@@ -325,13 +358,13 @@ els.view.addEventListener("viewcommit", () => {
 });
 
 if (document.fonts?.ready) {
-  document.fonts.ready.then(() => syncTabIndicator(els.tabs, els.tabIndicator, state.activeTab, true));
+  document.fonts.ready.then(() => syncTabIndicator(els.tabs, els.tabIndicator, state.activeTab, { instant: true }));
 }
-window.addEventListener("resize", () => syncTabIndicator(els.tabs, els.tabIndicator, state.activeTab, true));
+window.addEventListener("resize", () => syncTabIndicator(els.tabs, els.tabIndicator, state.activeTab, { instant: true }));
 const tabsEl = document.querySelector(".tabs");
-tabsEl?.addEventListener("scroll", () => syncTabIndicator(els.tabs, els.tabIndicator, state.activeTab, true), { passive: true });
+tabsEl?.addEventListener("scroll", () => syncTabIndicator(els.tabs, els.tabIndicator, state.activeTab, { instant: true }), { passive: true });
 if (tabsEl && typeof ResizeObserver === "function") {
-  new ResizeObserver(() => syncTabIndicator(els.tabs, els.tabIndicator, state.activeTab, true)).observe(tabsEl);
+  new ResizeObserver(() => syncTabIndicator(els.tabs, els.tabIndicator, state.activeTab, { instant: true })).observe(tabsEl);
 }
 
 document.addEventListener("click", async (event) => {
@@ -463,16 +496,16 @@ document.addEventListener("input", (event) => {
   if (!(input instanceof HTMLInputElement)) return;
   if (input.id === "radioSearch") {
     state.searches.radios = input.value;
-    if (!updateViewResults(els.view, els.viewAnnouncement, state.activeTab, buildRadiosResultsMarkup(state, els.audio))) render();
+    if (!updateViewResults(els.view, { announcementEl: els.viewAnnouncement, activeTab: state.activeTab, payload: buildRadiosResultsPayload(state, els.audio) })) render();
   } else if (input.id === "reciterSearch") {
     state.searches.reciters = input.value;
-    if (!updateViewResults(els.view, els.viewAnnouncement, state.activeTab, buildLibraryResultsMarkup(state, els.audio))) render();
+    if (!updateViewResults(els.view, { announcementEl: els.viewAnnouncement, activeTab: state.activeTab, payload: buildLibraryResultsPayload(state, els.audio) })) render();
   } else if (input.id === "surahSearch") {
     state.searches.suwar = input.value;
-    if (!updateViewResults(els.view, els.viewAnnouncement, state.activeTab, buildLibraryResultsMarkup(state, els.audio))) render();
+    if (!updateViewResults(els.view, { announcementEl: els.viewAnnouncement, activeTab: state.activeTab, payload: buildLibraryResultsPayload(state, els.audio) })) render();
   } else if (input.id === "downloadSearch") {
     state.searches.downloads = input.value;
-    if (!updateViewResults(els.view, els.viewAnnouncement, state.activeTab, buildDownloadsResultsMarkup(state, els.audio))) render();
+    if (!updateViewResults(els.view, { announcementEl: els.viewAnnouncement, activeTab: state.activeTab, payload: buildDownloadsResultsPayload(state, els.audio) })) render();
   }
 });
 
@@ -489,14 +522,14 @@ if ("serviceWorker" in navigator && import.meta.env?.PROD) {
 window.addEventListener("online", updateNetworkStatus);
 window.addEventListener("offline", updateNetworkStatus);
 
-setTheme(state.theme, false);
+setTheme(state.theme, { persist: false });
 els.volume.value = String(state.volume);
 syncRangeFill(els.volume);
 syncRangeFill(els.seek);
 els.speed.value = state.speed;
 if (!state.themeManuallySet) {
   window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", (event) => {
-    if (!state.themeManuallySet) setTheme(event.matches ? "light" : "dark", false);
+    if (!state.themeManuallySet) setTheme(event.matches ? "light" : "dark", { persist: false });
   });
 }
 
@@ -507,14 +540,25 @@ try {
   setView(empty("حدث خطأ في العرض", "يرجى إعادة تحميل الصفحة."));
 }
 updateNetworkStatus();
+
+function warmMetadataInBackground() {
+  const warmup = () => {
+    Promise.allSettled([fetchRadios(), fetchReciters()]).then(() => {
+      applyPendingDeepLink();
+      if (state.activeTab === "home") refreshHomeRadioFavorites(els.view, state);
+    });
+  };
+  if (["radios", "library"].includes(state.activeTab) || state.pendingDeepLink?.reciterId || state.pendingDeepLink?.radioId) {
+    warmup();
+    return;
+  }
+  scheduleIdleTask(warmup, 2000);
+}
+
 player.refreshDownloads().catch((err) => {
   console.warn("[أثير] refreshDownloads failed:", err);
 }).finally(() => {
   if (state.activeTab === "home") refreshHomeDownloads(els.view, state);
   else if (state.activeTab === "downloads") render();
-  Promise.allSettled([fetchRadios(), fetchReciters()]).then(() => {
-    applyPendingDeepLink();
-    if (["radios", "library"].includes(state.activeTab)) render();
-    else if (state.activeTab === "home") refreshHomeRadioFavorites(els.view, state);
-  });
+  warmMetadataInBackground();
 });

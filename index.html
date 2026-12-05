@@ -243,6 +243,20 @@
       <span class="fab-label" id="fabTrackLabel">المشغل</span>
     </button>
 
+    <script type="speculationrules">
+      {
+        "prefetch": [
+          {
+            "where": {
+              "and": [
+                { "href_matches": ["/", "/browse/", "/surah/*", "/reciter/*", "/radio/*"] }
+              ]
+            },
+            "eagerness": "conservative"
+          }
+        ]
+      }
+    </script>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

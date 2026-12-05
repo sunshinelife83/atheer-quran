@@ -65,28 +65,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .shell { width: min(1180px, calc(100% - 40px)); margin-inline: auto; }
 .main { padding: 28px 0 40px; }
 
-/* View transitions: only #view morphs so header, tabs, and docked player stay anchored */
-#view { view-transition-name: main-view; }
 #view:focus:not(:focus-visible) { outline: none; }
 #view:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
-.topbar { view-transition-name: top-nav; }
-.player:not(.player-hidden) { view-transition-name: player-dock; }
-.fab-unhide:not(.fab-hidden) { view-transition-name: player-fab; }
-::view-transition-group(main-view) { z-index: 1; }
-::view-transition-group(top-nav) { z-index: var(--z-nav); animation: none; }
-::view-transition-group(player-dock),
-::view-transition-group(player-fab) { z-index: var(--z-player); animation: none; }
-::view-transition-old(top-nav), ::view-transition-new(top-nav),
-::view-transition-old(player-dock), ::view-transition-new(player-dock),
-::view-transition-old(player-fab), ::view-transition-new(player-fab) {
-  animation: none;
-}
-::view-transition-old(main-view) {
-  animation: viewFadeOut 140ms var(--ease-out-quint) both;
-}
-::view-transition-new(main-view) {
-  animation: viewFadeIn 220ms var(--ease-out-quint) both;
-}
 
 .seo-home-directory {
   display: flex;
@@ -286,6 +266,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   border-radius: var(--radius-md);
   background: var(--surface);
   box-shadow: var(--shadow-card);
+  contain: layout style;
 }
 
 /* Home */
@@ -328,6 +309,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 }
 .home-copy h2.mushaf-verse {
   max-width: none;
+  min-height: 44px;
   font-family: "QPC V2 Page 574", serif;
   font-size: clamp(1.6rem, 3.6vw, 2.35rem);
   font-weight: 400;
@@ -748,6 +730,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .player-progress-track { width: 100%; height: 2px; background: var(--line); }
 .player-progress { width: 0; height: 100%; background: var(--accent); transition: width 120ms linear; }
@@ -793,7 +777,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 }
 .fab-unhide:hover:not(.fab-hidden) { border-color: var(--accent); transform: translateY(-2px); }
 .fab-unhide:active:not(.fab-hidden) { transform: scale(0.97); }
-.fab-unhide.fab-hidden { opacity: 0; transform: translateY(16px) scale(0.94); visibility: hidden; pointer-events: none; }
+.fab-unhide.fab-hidden {
+  opacity: 0;
+  transform: translateY(16px) scale(0.94);
+  visibility: hidden;
+  pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 .fab-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--accent); }
 .fab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.82rem; font-weight: 700; }
 
@@ -979,8 +970,6 @@ input[type="range"]::-moz-range-thumb {
 @keyframes downloadSpin { to { transform: rotate(360deg); } }
 @keyframes saveConfirm { from { opacity: 0.6; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
 @keyframes skeletonPulse { from { opacity: 0.5; } to { opacity: 0.9; } }
-@keyframes viewFadeOut { to { opacity: 0; transform: translateY(-3px); } }
-@keyframes viewFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
 @media (hover: hover) and (min-width: 641px) {
   .card:hover, .card-navigation:hover { border-color: var(--line-strong); background: var(--surface-hover); }

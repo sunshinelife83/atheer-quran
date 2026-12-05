@@ -304,3 +304,21 @@ test("browse and sitemap return 502 no-store when upstream fails and escape mali
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Worker caches upstream isolate loads per fetch implementation and precomputes surahIdSet", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (url) => {
+    calls++;
+    return fixtureFetch(url);
+  };
+  try {
+    const first = await worker.fetch(new Request("https://site.example/surah/001-alfathh"), env);
+    const second = await worker.fetch(new Request("https://site.example/surah/002-albqrh"), env);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(calls, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

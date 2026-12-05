@@ -59,18 +59,18 @@ npm run deploy
 
 ## الصيانة والنشر
 
-- عند تغيير ملفات واجهة التطبيق أو `index.html` أو `styles.css`، حدّث رقم النسخة `CACHE_NAME` في `public/sw.js`.
+- عند تغيير ملفات واجهة التطبيق أو `index.html` أو `styles.css`، حدّث رقم النسخة `CACHE_NAME` في `public/sw.js` (حاليًا `atheer-quran-v14`).
 - عند تغيير قوالب Worker أو رأس الصفحة الرئيسية، حدّث `HTML_CACHE_VERSION` و`HOMEPAGE_CACHE_VERSION` في `src/worker/cache.js`.
 - قبل أي نشر، شغّل `npm test` ثم `npm run build` وتأكد من ضبط `SITE_URL` في [cloudflare.config.ts](cloudflare.config.ts) قبل `npm run deploy`.
 
 ## البنية
 
 - `index.html`, `app.js`, `styles.css`: نقطة دخول التطبيق وتنسيقات الواجهة التفاعلية.
-- `public/`: الرموز المشتركة (`tokens.css`, `theme.js`, `seo.css`), `sw.js`, `manifest.webmanifest`, الأيقونات، الخطوط، وملفات التحقق لمحركات البحث.
+- `public/`: الرموز المشتركة (`tokens.css`, `theme.js`, `seo.css`), `sw.js`, `manifest.webmanifest`, `_headers`, الأيقونات، الخطوط، وملفات التحقق لمحركات البحث.
 - `src/data/`: بيانات السور وأسمائها (`quran.js`) وقوائم الإذاعات وتصنيفها وتجميع الروايات (`radios.js`).
 - `src/state/`: إدارة الحالة المحلية والتخزين والروابط العميقة (`store.js`).
 - `src/player/`: متحكم مشغل الصوت والتنزيل وحفظ التقدم (`controller.js`).
-- `src/views/`, `src/ui/`: قوالب العرض (`renderers.js`), محرك تحديث العرض (`view-engine.js`), الانتقالات (`view-transition.js`), والأيقونات (`icons.js`).
+- `src/views/`, `src/ui/`: قوالب العرض مع التحميل التدريجي (`renderers.js`), محرك تحديث العرض السريع (`view-engine.js`), والأيقونات (`icons.js`).
 - `src/audio/`: استعادة البث المباشر (`radio-recovery.js`) وتطبيع روابط الإذاعات (`radio-url.js`).
 - `src/api/metadata.js`: التحقق من metadata الخارجية وتطبيعها وإسقاط الحقول غير المستخدمة.
 - `src/storage/offline-audio.js`: عمليات `IndexedDB` للتنزيلات مع التحقق من المعاملات وقراءة metadata بكفاءة.

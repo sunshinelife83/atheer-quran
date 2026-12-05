@@ -62,48 +62,54 @@ export function createPlayerController({ els, state, onRenderTab, onNotifyOfflin
     });
   }
 
+  function isContainerPlaying(container, track, paused) {
+    const isMiniItem = container.matches(".mini-item");
+    const radioBtn = isMiniItem ? (container.matches("[data-play-radio]") ? container : null) : container.querySelector("[data-play-radio]");
+    const surahBtn = isMiniItem ? null : container.querySelector("[data-play-surah]");
+    const dlBtn = isMiniItem ? (container.matches("[data-play-download]") ? container : null) : container.querySelector("[data-play-download]");
+    const resumeBtn = isMiniItem ? (container.matches("[data-resume-latest]") ? container : null) : null;
+    const historyBtn = isMiniItem ? null : container.querySelector("[data-history-play]");
+
+    let playing = false;
+    if (radioBtn && track?.isRadio) {
+      const radio = state.radiosById.get(Number(radioBtn.dataset.playRadio));
+      playing = !!radio && radio.url === track.url && !paused;
+    } else if (surahBtn && track && !track.isRadio) {
+      playing = state.activeTrackKey === makeTrackKey(surahBtn.dataset.reciter, surahBtn.dataset.moshaf, surahBtn.dataset.playSurah) && !paused;
+    } else if (dlBtn && track?.downloadedId) {
+      playing = track.downloadedId === dlBtn.dataset.playDownload && !paused;
+    } else if (historyBtn && track && !track.isRadio) {
+      const item = state.progress[historyBtn.dataset.historyPlay];
+      playing = !!item && isCurrentSurahPlaying(item.reciterId, item.moshafId, item.surahId);
+    } else if (resumeBtn) {
+      const latest = getLatestProgress(state.progress);
+      playing = !!latest && isCurrentSurahPlaying(latest.reciterId, latest.moshafId, latest.surahId);
+    }
+
+    return { playing, isMiniItem, radioBtn, btn: radioBtn || surahBtn || dlBtn || historyBtn || resumeBtn };
+  }
+
   function syncPlayingCards() {
     const track = state.currentAudio;
     const paused = els.audio.paused;
+    // Skip expensive full-grid DOM walks when nothing is playing or highlighted.
+    if (!track && !els.view.querySelector(".card.playing, .mini-item.playing, .play-button.active")) {
+      return;
+    }
     document.querySelectorAll(".card, .mini-item[data-play-radio], .mini-item[data-play-download], .mini-item[data-resume-latest]").forEach((container) => {
-      const isMiniItem = container.matches(".mini-item");
-      const radioBtn = isMiniItem ? (container.matches("[data-play-radio]") ? container : null) : container.querySelector("[data-play-radio]");
-      const surahBtn = isMiniItem ? null : container.querySelector("[data-play-surah]");
-      const dlBtn = isMiniItem ? (container.matches("[data-play-download]") ? container : null) : container.querySelector("[data-play-download]");
-      const resumeBtn = isMiniItem ? (container.matches("[data-resume-latest]") ? container : null) : null;
-      const historyBtn = isMiniItem ? null : container.querySelector("[data-history-play]");
-      let playing = false;
-
-      if (radioBtn && track && track.isRadio) {
-        const radio = state.radios.find((r) => r.id === Number(radioBtn.dataset.playRadio));
-        playing = !!radio && radio.url === track.url && !paused;
-      } else if (surahBtn && track && !track.isRadio) {
-        const cardKey = makeTrackKey(surahBtn.dataset.reciter, surahBtn.dataset.moshaf, surahBtn.dataset.playSurah);
-        playing = state.activeTrackKey === cardKey && !paused;
-      } else if (dlBtn && track && track.downloadedId) {
-        playing = track.downloadedId === dlBtn.dataset.playDownload && !paused;
-      } else if (historyBtn && track && !track.isRadio) {
-        const item = state.progress[historyBtn.dataset.historyPlay];
-        playing = !!item && isCurrentSurahPlaying(item.reciterId, item.moshafId, item.surahId);
-      } else if (resumeBtn) {
-        const latest = getLatestProgress(state.progress);
-        playing = !!latest && isCurrentSurahPlaying(latest.reciterId, latest.moshafId, latest.surahId);
-      }
-
+      const { playing, isMiniItem, radioBtn, btn } = isContainerPlaying(container, track, paused);
       container.classList.toggle("playing", playing);
       const liveBadge = container.querySelector(".live-badge");
       if (liveBadge && radioBtn) {
         liveBadge.innerHTML = `<i class="live-dot" aria-hidden="true"></i>${playing ? "قيد التشغيل" : "بث مباشر"}`;
       }
-      const btn = radioBtn || surahBtn || dlBtn || historyBtn || resumeBtn;
-      if (btn) {
-        const iconTarget = isMiniItem ? btn.querySelector(".mini-item-icon") : btn;
-        if (iconTarget) swapButtonIcon(iconTarget, playing ? ICONS.pause : ICONS.play);
-        if (!isMiniItem) {
-          btn.classList.toggle("active", playing);
-          btn.title = playing ? "إيقاف مؤقت" : "تشغيل";
-          btn.setAttribute("aria-label", playbackActionLabel(btn, playing));
-        }
+      if (!btn) return;
+      const iconTarget = isMiniItem ? btn.querySelector(".mini-item-icon") : btn;
+      if (iconTarget) swapButtonIcon(iconTarget, playing ? ICONS.pause : ICONS.play);
+      if (!isMiniItem) {
+        btn.classList.toggle("active", playing);
+        btn.title = playing ? "إيقاف مؤقت" : "تشغيل";
+        btn.setAttribute("aria-label", playbackActionLabel(btn, playing));
       }
     });
     syncHomeResumeControls();
@@ -143,7 +149,7 @@ export function createPlayerController({ els, state, onRenderTab, onNotifyOfflin
     swapButtonIcon(els.playPause, els.audio.paused ? ICONS.play : ICONS.pause);
   }
 
-  function saveCurrentProgress(force = false) {
+  function writeProgressRecord() {
     const track = state.currentAudio;
     if (!track || track.isRadio || !track.reciterId || !track.surahId) return;
     const rawDuration = els.audio.duration;
@@ -151,10 +157,8 @@ export function createPlayerController({ els, state, onRenderTab, onNotifyOfflin
     const rawCurrent = els.audio.currentTime;
     const timestamp = Number.isFinite(rawCurrent) && rawCurrent >= 0 ? Math.round(rawCurrent) : 0;
     const key = makeTrackKey(track.reciterId, track.moshafId, track.surahId);
-    const now = Date.now();
-    if (!force && key === lastProgressSaveKey && now - lastProgressSaveAt < 5000) return;
     lastProgressSaveKey = key;
-    lastProgressSaveAt = now;
+    lastProgressSaveAt = Date.now();
     state.progress[key] = {
       surahId: track.surahId,
       surahName: track.title,
@@ -169,6 +173,14 @@ export function createPlayerController({ els, state, onRenderTab, onNotifyOfflin
       updatedAt: new Date().toISOString()
     };
     writeJson("atheer_local_progress", state.progress);
+  }
+
+  function saveProgressThrottled() {
+    const track = state.currentAudio;
+    if (!track || track.isRadio || !track.reciterId || !track.surahId) return;
+    const key = makeTrackKey(track.reciterId, track.moshafId, track.surahId);
+    if (key === lastProgressSaveKey && Date.now() - lastProgressSaveAt < 5000) return;
+    writeProgressRecord();
   }
 
   function setSleepTimer(minutes) {
@@ -215,8 +227,8 @@ export function createPlayerController({ els, state, onRenderTab, onNotifyOfflin
       return;
     }
 
-    // Save the outgoing track's progress before swapping state or audio src.
-    saveCurrentProgress(true);
+    // Persist the outgoing track before replacing audio src fires a pause event.
+    writeProgressRecord();
     isSwitchingTrack = true;
 
     if (state.activeBlobUrl && state.activeBlobUrl !== url) {
@@ -338,7 +350,7 @@ export function createPlayerController({ els, state, onRenderTab, onNotifyOfflin
 
   function playRadio(id) {
     if (onNotifyOffline("لا يمكن تشغيل البث المباشر دون اتصال بالإنترنت؛ جرّب السور المحفوظة في تنزيلاتي.")) return;
-    const radio = state.radios.find((item) => item.id === Number(id));
+    const radio = state.radiosById.get(Number(id));
     if (!radio || !radio.url) return;
     const intent = ++playbackIntent;
     if (state.currentAudio?.isRadio && state.currentAudio.url === radio.url) {
@@ -556,7 +568,7 @@ export function createPlayerController({ els, state, onRenderTab, onNotifyOfflin
       } else {
         radioRecovery.pause();
         els.audio.pause();
-        saveCurrentProgress(true);
+        writeProgressRecord();
       }
       updatePlayer();
     });
@@ -566,7 +578,7 @@ export function createPlayerController({ els, state, onRenderTab, onNotifyOfflin
       if (state.currentAudio && !state.currentAudio.isRadio) showPlaybackError(new Error("Audio error"));
     });
     els.audio.addEventListener("pause", () => {
-      if (!isSwitchingTrack) saveCurrentProgress(true);
+      if (!isSwitchingTrack) writeProgressRecord();
       updatePlayer();
     });
     els.audio.addEventListener("loadedmetadata", () => {
@@ -597,10 +609,10 @@ export function createPlayerController({ els, state, onRenderTab, onNotifyOfflin
       els.progress.style.width = duration ? `${Math.min(100, (current / duration) * 100)}%` : "0";
       els.progress.setAttribute("aria-valuemax", String(Math.round(duration)));
       els.progress.setAttribute("aria-valuenow", String(Math.round(current)));
-      saveCurrentProgress(false);
+      saveProgressThrottled();
     });
     els.audio.addEventListener("ended", () => {
-      saveCurrentProgress(true);
+      writeProgressRecord();
       const track = state.currentAudio;
       if (state.repeatOne || !track || track.isRadio || !state.autoNext) {
         updatePlayer();

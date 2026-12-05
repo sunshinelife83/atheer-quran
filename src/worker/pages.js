@@ -153,7 +153,7 @@ export async function surahPage(request, env, pathPart) {
 
   const available = reciters.flatMap((reciter) =>
     (reciter.moshaf || [])
-      .filter((moshaf) => parseSurahList(moshaf.surah_list).includes(surah.id))
+      .filter((moshaf) => (moshaf.surahIdSet ? moshaf.surahIdSet.has(surah.id) : parseSurahList(moshaf.surah_list).includes(surah.id)))
       .map((moshaf) => ({ reciter, moshaf }))
   );
   const examples = available.slice(0, 24);
@@ -251,7 +251,7 @@ export async function reciterPage(request, env, pathPart) {
 
   let totalUniqueSurahs = new Set();
   const editions = (reciter.moshaf || []).map((moshaf) => {
-    const ids = new Set(parseSurahList(moshaf.surah_list));
+    const ids = moshaf.surahIdSet || new Set(parseSurahList(moshaf.surah_list));
     const available = surahs.filter((surah) => ids.has(surah.id));
     available.forEach((surah) => totalUniqueSurahs.add(surah.id));
     const sample = available[0];
